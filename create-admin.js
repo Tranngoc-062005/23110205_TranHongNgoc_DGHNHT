@@ -1,3 +1,3 @@
 require('dotenv').config();
-const bcrypt=require('bcryptjs');const db=require('../src/db');
+const bcrypt=require('bcryptjs');const db=require('./db');
 (async()=>{try{const code=process.env.ADMIN_CODE||'ADMIN',password=process.env.ADMIN_PASSWORD;if(!password||password.length<12)throw new Error('Set ADMIN_PASSWORD in .env (at least 12 characters)');const hash=await bcrypt.hash(password,12);await db.query("INSERT INTO users(student_code,full_name,password_hash,role) VALUES(?,?,?,'admin') ON DUPLICATE KEY UPDATE password_hash=VALUES(password_hash),role='admin',active=1",[code,'Quản trị viên thư viện',hash]);console.log(`Admin account ready: ${code}`)}catch(e){console.error(e.message);process.exitCode=1}finally{await db.end()}})();

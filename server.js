@@ -1,16 +1,36 @@
 require('dotenv').config();
-const express=require('express'), helmet=require('helmet'), compression=require('compression'), cors=require('cors'), rateLimit=require('express-rate-limit'), jwt=require('jsonwebtoken'), bcrypt=require('bcryptjs'), multer=require('multer'), path=require('path'), fs=require('fs');
+const express=require('express'), helmet=require('helmet'), compression=require('compression'), cors=require('cors'), rateLimit=require('express-rate-limit'), jwt=require('jsonwebtoken'), bcrypt=require('bcryptjs'), multer=require('multer'), path=require('path'), crypto=require('crypto');
 const db=require('./db');
 if(!process.env.JWT_SECRET || process.env.JWT_SECRET.length<32) throw new Error('JWT_SECRET must contain at least 32 characters');
 const app=express(); app.set('trust proxy',1); app.use(helmet({contentSecurityPolicy:false})); app.use(compression()); app.use(cors({origin:process.env.BASE_URL||true})); app.use(express.json({limit:'1mb'})); app.use(express.urlencoded({extended:true}));
-app.use('/uploads',express.static(path.join(__dirname,'../uploads'))); app.use(express.static(path.join(__dirname,'../public')));
+app.use('/uploads',express.static(path.join(__dirname,'uploads'))); app.use(express.static(path.join(__dirname,'public')));
 const authLimit=rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:true,legacyHeaders:false});
+function session(u){const user={id:u.id,code:u.student_code,name:u.full_name,role:u.role};return{token:jwt.sign(user,process.env.JWT_SECRET,{expiresIn:'8h'}),user}}
 function auth(req,res,next){const h=req.headers.authorization||'';try{req.user=jwt.verify(h.replace(/^Bearer\s+/i,''),process.env.JWT_SECRET);next()}catch{return res.status(401).json({error:'Vui lòng đăng nhập lại'})}}
 function admin(req,res,next){if(req.user.role!=='admin')return res.status(403).json({error:'Bạn không có quyền thực hiện thao tác này'});next()}
-const storage=multer.diskStorage({destination:(req,file,cb)=>{const d=file.fieldname==='program'?'programs':'books';cb(null,path.join(__dirname,'../uploads',d))},filename:(req,file,cb)=>cb(null,Date.now()+'-'+Math.random().toString(36).slice(2,9)+path.extname(file.originalname).toLowerCase())});
+const storage=multer.diskStorage({destination:(req,file,cb)=>{const d=file.fieldname==='program'?'programs':'books';cb(null,path.join(__dirname,'uploads',d))},filename:(req,file,cb)=>cb(null,Date.now()+'-'+Math.random().toString(36).slice(2,9)+path.extname(file.originalname).toLowerCase())});
 const upload=multer({storage,limits:{fileSize:25*1024*1024},fileFilter:(req,file,cb)=>{const ok=/\.(pdf|epub|jpg|jpeg|png|webp)$/i.test(file.originalname);cb(ok?null:new Error('Chỉ chấp nhận PDF, EPUB hoặc ảnh'),ok)}});
 app.get('/api/health',async(req,res)=>{try{await db.query('SELECT 1');res.json({ok:true,database:'connected'})}catch(e){res.status(503).json({ok:false,database:'disconnected'})}});
-app.post('/api/auth/login',authLimit,async(req,res)=>{try{const {code,password}=req.body;if(!code||!password)return res.status(400).json({error:'Nhập mã đăng nhập và mật khẩu'});const [rows]=await db.query('SELECT * FROM users WHERE student_code=? AND active=1',[String(code).trim()]);if(!rows.length||!(await bcrypt.compare(password,rows[0].password_hash)))return res.status(401).json({error:'Mã đăng nhập hoặc mật khẩu không đúng'});const u=rows[0],token=jwt.sign({id:u.id,code:u.student_code,name:u.full_name,role:u.role},process.env.JWT_SECRET,{expiresIn:'8h'});res.json({token,user:{id:u.id,code:u.student_code,name:u.full_name,role:u.role}})}catch(e){console.error(e);res.status(500).json({error:'Không thể đăng nhập'})}});
+app.post('/api/auth/login',authLimit,async(req,res)=>{try{const {code,password}=req.body;if(!code||!password)return res.status(400).json({error:'Nhập email (hoặc mã đăng nhập) và mật khẩu'});const id=String(code).trim();const [rows]=await db.query('SELECT * FROM users WHERE (student_code=? OR email=?) AND active=1 ORDER BY student_code=? DESC LIMIT 5',[id,id,id]);let u=null;for(const r of rows)if(await bcrypt.compare(String(password),r.password_hash)){u=r;break}if(!u)return res.status(401).json({error:'Email/mã đăng nhập hoặc mật khẩu không đúng'});res.json(session(u))}catch(e){console.error(e);res.status(500).json({error:'Không thể đăng nhập'})}});
+// Đăng nhập demo: chỉ hoạt động khi DEMO_LOGIN=true. Tài khoản demo có mật khẩu ngẫu nhiên nên không đăng nhập bằng form được.
+const DEMO={admin:{code:'DEMO-ADMIN',name:'Thủ thư (Demo)'},student:{code:'DEMO-SV',name:'Sinh viên (Demo)'}};
+const demoOn=()=>process.env.DEMO_LOGIN==='true';
+app.get('/api/auth/demo',(req,res)=>res.json({enabled:demoOn()}));
+app.post('/api/auth/demo',authLimit,async(req,res)=>{
+  const role=req.body.role;
+  if(!demoOn()||!Object.hasOwn(DEMO,String(role)))return res.status(404).json({error:'Tài khoản demo không khả dụng'});
+  try{
+    const d=DEMO[role],find=()=>db.query('SELECT * FROM users WHERE student_code=? AND role=? AND active=1',[d.code,role]);
+    let [rows]=await find();
+    if(!rows.length){
+      const hash=await bcrypt.hash(crypto.randomBytes(32).toString('hex'),12);
+      await db.query('INSERT IGNORE INTO users(student_code,full_name,password_hash,role) VALUES(?,?,?,?)',[d.code,d.name,hash,role]);
+      [rows]=await find();
+    }
+    if(!rows.length)return res.status(403).json({error:'Tài khoản demo đã bị khóa'});
+    res.json(session(rows[0]));
+  }catch(e){console.error(e);res.status(500).json({error:'Không thể đăng nhập demo'})}
+});
 app.get('/api/me',auth,(req,res)=>res.json({user:req.user}));
 app.get('/api/categories',async(req,res)=>{const [r]=await db.query('SELECT * FROM categories ORDER BY name');res.json(r)});
 app.get('/api/books',async(req,res)=>{const q='%'+String(req.query.q||'').slice(0,100)+'%';const [r]=await db.query(`SELECT b.*,c.name category FROM books b LEFT JOIN categories c ON c.id=b.category_id WHERE (?='' OR b.title LIKE ? OR b.author LIKE ? OR b.isbn LIKE ?) ORDER BY b.created_at DESC`,[String(req.query.q||''),q,q,q]);res.json(r)});
@@ -28,5 +48,5 @@ app.get('/api/admin/overview',auth,admin,async(req,res)=>{const [[books]]=await 
 app.post('/api/admin/programs',auth,admin,upload.single('program'),async(req,res)=>{if(!req.file)return res.status(400).json({error:'Chọn file PDF hoặc EPUB'});const {title,academic_year,department}=req.body;const [r]=await db.query('INSERT INTO training_programs(title,academic_year,department,file_name,file_path) VALUES(?,?,?,?,?)',[title||req.file.originalname,academic_year||null,department||null,req.file.originalname,'/uploads/programs/'+req.file.filename]);res.status(201).json({id:r.insertId,message:'Đã tải chương trình đào tạo'})});
 app.get('/api/programs',auth,async(req,res)=>{const [r]=await db.query('SELECT * FROM training_programs ORDER BY uploaded_at DESC');res.json(r)});
 app.use((err,req,res,next)=>{console.error(err);res.status(400).json({error:err.message||'Yêu cầu không hợp lệ'})});
-app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'../public/index.html')));
+app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public/index.html')));
 const port=Number(process.env.PORT||3000);app.listen(port,()=>console.log(`VJU Library listening on ${port}`));

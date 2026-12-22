@@ -3,7 +3,7 @@
 Dự án full-stack gồm giao diện web, API Node.js/Express và MySQL 8. Không dùng `file:///`; chạy qua HTTP/HTTPS để đăng nhập và lưu dữ liệu dùng chung.
 
 ## Chức năng hiện có
-- Đăng nhập riêng theo vai trò Admin/Sinh viên; mã sinh viên và mật khẩu được Admin cấp.
+- Đăng nhập chung một form bằng email hoặc mã đăng nhập; nút Tài khoản Demo (Admin, Sinh viên) bật/tắt bằng `DEMO_LOGIN`; mã sinh viên và mật khẩu được Admin cấp.
 - Mật khẩu băm bằng bcrypt; JWT hết hạn sau 8 giờ; giới hạn thử đăng nhập.
 - Admin: dashboard; thêm/sửa/xóa sách; mô tả, danh mục, ảnh bìa, số lượng, vị trí, link ebook; cấp tài khoản sinh viên; xem các lượt mượn, duyệt/từ chối, xác nhận trả; theo dõi quá hạn; tải chương trình đào tạo PDF/EPUB.
 - Sinh viên: tìm kiếm sách; xem tình trạng; gửi yêu cầu mượn; theo dõi lịch sử và hạn trả; xem chương trình đào tạo; dịch vụ ebook/mượn trực tiếp.
@@ -26,7 +26,9 @@ docker compose up -d --build
 docker compose exec web npm run create-admin
 ```
 
-5. Mở `http://localhost:3000`. Đăng nhập tab Admin bằng `ADMIN_CODE` và `ADMIN_PASSWORD` trong `.env`.
+5. Mở `http://localhost:3000`. Đăng nhập bằng `ADMIN_CODE` và `ADMIN_PASSWORD` trong `.env`, hoặc bấm nút Demo khi `DEMO_LOGIN=true`.
+
+Quên mật khẩu admin: đổi `ADMIN_PASSWORD` trong `.env`, chạy `docker compose up -d` rồi chạy lại lệnh ở bước 4.
 
 Tạo tài khoản sinh viên trong mục **Sinh viên**. Gửi mã sinh viên và mật khẩu tạm thời cho sinh viên qua kênh riêng; khuyến nghị sinh viên đổi mật khẩu sau lần đăng nhập đầu (chức năng đổi mật khẩu chưa có trong bản đầu).
 
