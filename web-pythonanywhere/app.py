@@ -470,6 +470,46 @@ def login():
     return start_session(u)
 
 
+@app.post("/api/password")
+def change_password():
+    """Đổi mật khẩu cho tài khoản đang đăng nhập; mật khẩu mới phải khác mật khẩu hiện tại."""
+    if g.user is None:
+        fail("AUTH-10", "Bạn không có quyền thực hiện thao tác này.", 401)
+    d, uid = body(), g.user["id"]
+    old, pw, again = (d.get(k) if isinstance(d.get(k), str) else "" for k in ("current", "password", "confirm"))
+    errs = [("AUTH-01", f, f"Vui lòng nhập {n}.") for f, n, v in (
+        ("current", "Mật khẩu hiện tại", old), ("password", "Mật khẩu mới", pw), ("confirm", "Nhập lại mật khẩu mới", again)) if not v]
+    if pw and not (8 <= len(pw) <= 32 and any(c.isalpha() for c in pw) and any(c.isdigit() for c in pw)):
+        errs.append(("AUTH-05", "password", "Mật khẩu phải từ 8 đến 32 ký tự, gồm cả chữ và số."))
+    if pw and again and pw != again:
+        errs.append(("AUTH-06", "confirm", "Mật khẩu nhập lại không khớp."))
+    if errs:
+        raise Fail(*errs)
+    wrong = locked = same = False
+    with tx() as db:
+        u = db.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
+        if not check_password_hash(u["password_hash"], old):
+            wrong, n = True, u["failed"] + 1
+            locked = n >= 5
+            until = (now() + timedelta(minutes=LOCK_MINUTES)).isoformat(sep=" ") if locked else None
+            db.execute("UPDATE users SET failed=?,locked_until=? WHERE id=?", (0 if locked else n, until, uid))
+            if locked:
+                db.execute("DELETE FROM sessions WHERE user_id=?", (uid,))
+        elif old == pw:
+            same = True
+        else:
+            db.execute("UPDATE users SET password_hash=?,failed=0,locked_until=NULL WHERE id=?", (generate_password_hash(pw), uid))
+            db.execute("DELETE FROM sessions WHERE user_id=? AND sid<>?", (uid, session.get("sid")))
+    if locked:
+        session.clear()
+        fail("AUTH-08", "Bạn đã nhập sai mật khẩu 5 lần liên tiếp. Vui lòng thử lại sau 15 phút.", 403)
+    if wrong:
+        fail("", "Mật khẩu hiện tại không đúng.", field="current")
+    if same:
+        fail("", "Mật khẩu mới phải khác mật khẩu hiện tại.", field="password")
+    return jsonify({"message": "Đổi mật khẩu thành công."})
+
+
 @app.post("/api/demo")
 def demo():
     email = DEMO_EMAIL.get(str(body().get("role")))

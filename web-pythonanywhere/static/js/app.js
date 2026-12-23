@@ -118,13 +118,25 @@ function shell(active, html) {
     : u.role === 'ADMIN' ? L('#/admin', 'Tổng quan', 'admin') + L('#/admin/loans', 'Quản lý mượn/trả', 'loans') + L('#/admin/books', 'Quản lý đầu sách', 'mbooks') + L('#/admin/readers', 'Quản lý bạn đọc', 'readers') + L('#/admin/top', 'Sách mượn nhiều nhất', 'top')
       : L('#/books', 'Danh mục sách', 'books') + L('#/my', 'Phiếu mượn của tôi', 'my');
   app.innerHTML = `<header class="top"><a class="brand" href="${u ? '#/' : '#/books'}"><img src="/static/img/logo.png" alt="" width="46" height="46"><span>THƯ VIỆN<small>Trường Đại học Việt Nhật</small></span></a>
-    ${u ? `<div class="who"><span><b>${esc(u.full_name)}</b><small>${u.role === 'ADMIN' ? 'Admin – Thủ thư' : 'Sinh viên · ' + esc(u.code)}</small></span><button id="logout">Đăng xuất</button></div>` : ''}</header>
+    ${u ? `<div class="who"><span><b>${esc(u.full_name)}</b><small>${u.role === 'ADMIN' ? 'Admin – Thủ thư' : 'Sinh viên · ' + esc(u.code)}</small></span><button id="chpw">Đổi mật khẩu</button><button id="logout">Đăng xuất</button></div>` : ''}</header>
     <nav class="menu" aria-label="Menu chính">${menu}</nav><main id="main">${html}</main><footer>Thư viện Trường Đại học Việt Nhật</footer>`;
   const b = $('#logout'); if (b) b.onclick = async () => { try { await api('/logout', {}); } catch { /* phiên đã hết */ } S.user = null; toast('Đã đăng xuất.'); go('#/books'); };
+  const c = $('#chpw'); if (c) c.onclick = passwordBox;
   return $('#main');
 }
 
 // ---------- MH-01, MH-02: tài khoản ----------
+function passwordBox() {
+  const d = openModal(`<h2>Đổi mật khẩu</h2><form><div class="form-msg"></div>
+    ${field('current', 'Mật khẩu hiện tại', { req: 1, pass: 1, attr: 'autocomplete="current-password"' })}
+    ${field('password', 'Mật khẩu mới', { req: 1, pass: 1, attr: 'autocomplete="new-password"' })}<p class="hint">8–32 ký tự, gồm cả chữ và số, khác mật khẩu hiện tại.</p>
+    ${field('confirm', 'Nhập lại mật khẩu mới', { req: 1, pass: 1, attr: 'autocomplete="new-password"' })}
+    <div class="btns"><button type="button" class="btn ghost" data-close>Hủy</button><button class="btn">Lưu mật khẩu</button></div></form>`);
+  onSubmit($('form', d), async v => {
+    try { const r = await api('/password', v); closeModal(); toast(r.message); }
+    catch (e) { if (e.code === 'AUTH-08') { S.user = null; flash = errText(e); go('#/login'); } throw e; }
+  });
+}
 function authPage(title, body) {
   app.innerHTML = `<div class="auth"><div class="auth-box"><img class="auth-logo" src="/static/img/logo.png" alt="Logo Trường Đại học Việt Nhật" width="100" height="100"><h1>${title}</h1><p class="auth-sub">Thư viện Trường Đại học Việt Nhật</p>${body}</div></div>`;
 }
